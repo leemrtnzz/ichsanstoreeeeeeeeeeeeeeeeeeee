@@ -1,0 +1,301 @@
+// Prisma schema — ICHSANSTORE.id (MySQL 8)
+// Mirrors database/migration/schema.sql. UUID stored as CHAR(36) strings.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../server/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model AppConfig {
+  id          String   @id @db.Char(36)
+  configKey   String   @unique @map("config_key") @db.VarChar(100)
+  configValue String?  @map("config_value") @db.Text
+  dataType    String   @default("string") @map("data_type")
+  isSecret    Boolean  @default(false) @map("is_secret") @db.TinyInt
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("app_config")
+}
+
+model Banner {
+  id        String   @id @db.Char(36)
+  name      String   @db.VarChar(255)
+  imageUrl  String   @map("image_url") @db.VarChar(255)
+  pathImage String   @map("path_image") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("banners")
+}
+
+model Category {
+  id        String             @id @db.Char(36)
+  name      String             @db.VarChar(255)
+  slug      String             @unique @db.VarChar(255)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamp(0)
+  items     CategoriesItem[]
+
+  @@map("categories")
+}
+
+model Brand {
+  id        String    @id @db.Char(36)
+  name      String    @db.VarChar(255)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamp(0)
+  products  Product[]
+
+  @@map("brands")
+}
+
+model PaymentMethod {
+  id          String                  @id @db.Char(36)
+  code        String                  @unique @db.VarChar(50)
+  label       String                  @db.VarChar(100)
+  description String?                 @db.VarChar(255)
+  isActive    Boolean                 @default(true) @map("is_active") @db.TinyInt
+  sortOrder   Int                     @default(0) @map("sort_order")
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamp(0)
+  products    ProductPaymentMethod[]
+
+  @@map("payment_methods")
+}
+
+model ProductFieldType {
+  id          String                  @id @db.Char(36)
+  fieldKey    String                  @unique @map("field_key") @db.VarChar(50)
+  label       String                  @db.VarChar(100)
+  placeholder String?                 @db.VarChar(255)
+  inputType   String                  @default("text") @map("input_type")
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamp(0)
+  products    ProductRequiredField[]
+  txFields    TransactionIdentityField[]
+
+  @@map("product_field_types")
+}
+
+model Product {
+  id                 String                   @id @db.Char(36)
+  brandId            String                   @map("brand_id") @db.Char(36)
+  slug               String                   @unique @db.VarChar(255)
+  name               String                   @db.VarChar(255)
+  publisher          String?                  @db.VarChar(255)
+  description        String                   @db.Text
+  iconUrl            String?                  @map("icon_url") @db.VarChar(255)
+  imageUrl           String?                  @map("image_url") @db.VarChar(255)
+  badge              String?                  @db.VarChar(50)
+  rating             Decimal                  @default(0) @db.Decimal(2, 1)
+  reviewCount        Int                      @default(0) @map("review_count")
+  soldLabel          String?                  @map("sold_label") @db.VarChar(255)
+  duration           Int?
+  durationDetail     String?                  @map("duration_detail") @db.VarChar(50)
+  sourceType         String                   @default("manual") @map("source_type")
+  priceSell          Decimal                  @map("price_sell") @db.Decimal(10, 2)
+  priceMember        Decimal                  @map("price_member") @db.Decimal(10, 2)
+  marginSellPercent  Decimal?                 @map("margin_sell_percent") @db.Decimal(5, 2)
+  marginMemberPercent Decimal?                @map("margin_member_percent") @db.Decimal(5, 2)
+  status             String                   @default("published")
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime                 @updatedAt @map("updated_at") @db.Timestamp(0)
+  brand              Brand                    @relation(fields: [brandId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  variants           ProductVariant[]
+  steps              ProductStep[]
+  reviews            ProductReview[]
+  relatedFrom        ProductRelated[]         @relation("relatedFrom")
+  relatedTo          ProductRelated[]         @relation("relatedTo")
+  payments           ProductPaymentMethod[]
+  requiredFields     ProductRequiredField[]
+  categories         CategoriesItem[]
+  transactions       Transaction[]
+
+  @@index([brandId])
+  @@index([status])
+  @@map("products")
+}
+
+model ProductVariant {
+  id            String           @id @db.Char(36)
+  productId     String           @map("product_id") @db.Char(36)
+  label         String           @db.VarChar(255)
+  originalPrice Decimal?         @map("original_price") @db.Decimal(10, 2)
+  price         Decimal          @db.Decimal(10, 2)
+  isPopular     Boolean          @default(false) @map("is_popular") @db.TinyInt
+  isBestValue   Boolean          @default(false) @map("is_best_value") @db.TinyInt
+  sortOrder     Int              @default(0) @map("sort_order")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamp(0)
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  sources       ProviderSource[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model ProviderSource {
+  id                String          @id @db.Char(36)
+  productVariantId  String          @map("product_variant_id") @db.Char(36)
+  provider          String          @db.VarChar(50)
+  providerProductId String?         @map("provider_product_id") @db.VarChar(100)
+  priceBuy          Decimal?        @map("price_buy") @db.Decimal(10, 2)
+  stock             Int?
+  isActive          Boolean         @default(true) @map("is_active") @db.TinyInt
+  failoverPriority  Int             @default(0) @map("failover_priority")
+  syncStatus        String          @default("idle") @map("sync_status")
+  lastSyncedAt      DateTime?       @map("last_synced_at") @db.Timestamp(0)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamp(0)
+  variant           ProductVariant  @relation(fields: [productVariantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([productVariantId])
+  @@index([provider])
+  @@map("provider_sources")
+}
+
+model ProductStep {
+  id        String   @id @db.Char(36)
+  productId String   @map("product_id") @db.Char(36)
+  title     String   @db.VarChar(255)
+  detail    String   @db.Text
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([productId])
+  @@map("product_steps")
+}
+
+model ProductReview {
+  id        String   @id @db.Char(36)
+  productId String   @map("product_id") @db.Char(36)
+  author    String   @db.VarChar(100)
+  comment   String   @db.Text
+  rating    Int      @db.TinyInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([productId])
+  @@map("product_reviews")
+}
+
+model ProductRelated {
+  productId        String  @map("product_id") @db.Char(36)
+  relatedProductId String  @map("related_product_id") @db.Char(36)
+  sortOrder        Int     @default(0) @map("sort_order")
+  product          Product @relation("relatedFrom", fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  relatedProduct   Product @relation("relatedTo", fields: [relatedProductId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([productId, relatedProductId])
+  @@map("product_related")
+}
+
+model ProductPaymentMethod {
+  productId       String        @map("product_id") @db.Char(36)
+  paymentMethodId String        @map("payment_method_id") @db.Char(36)
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([productId, paymentMethodId])
+  @@map("product_payment_methods")
+}
+
+model ProductRequiredField {
+  productId     String           @map("product_id") @db.Char(36)
+  fieldTypeId   String           @map("field_type_id") @db.Char(36)
+  isRequired    Boolean          @default(true) @map("is_required") @db.TinyInt
+  sortOrder     Int              @default(0) @map("sort_order")
+  labelOverride String?          @map("label_override") @db.VarChar(100)
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  fieldType     ProductFieldType @relation(fields: [fieldTypeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([productId, fieldTypeId])
+  @@index([fieldTypeId])
+  @@map("product_required_fields")
+}
+
+model CategoriesItem {
+  categoryId String   @map("category_id") @db.Char(36)
+  productId  String   @map("product_id") @db.Char(36)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([categoryId, productId])
+  @@map("categories_items")
+}
+
+model User {
+  id        String   @id @db.Char(36)
+  username  String   @db.VarChar(255)
+  email     String   @unique @db.VarChar(255)
+  password  String   @db.VarChar(255)
+  role      String   @default("user")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("users")
+}
+
+model Voucher {
+  id        String   @id @db.Char(36)
+  code      String   @db.VarChar(10)
+  type      String  
+  value     Decimal  @db.Decimal(10, 2)
+  limitUse  Int      @map("limit_use")
+  usedCount Int      @default(0) @map("used_count")
+  expiresAt DateTime @map("expires_at") @db.Timestamp(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(0)
+  txns      Transaction[]
+
+  @@index([code])
+  @@map("vouchers")
+}
+
+model Transaction {
+  id                 String                     @id @db.Char(36)
+  productId          String                     @map("product_id") @db.Char(36)
+  invoice            String                     @db.VarChar(50)
+  uniqueCodeBuy      Decimal                    @map("unique_code_buy") @db.Decimal(5, 2)
+  amountBuy          Decimal                    @map("amount_buy") @db.Decimal(10, 2)
+  deliveryInfo       String?                    @map("delivery_info") @db.VarChar(255)
+  replaceDeliveryInfo String?                   @map("replace_delivery_info") @db.VarChar(255)
+  notes              String?                    @db.Text
+  voucherId          String?                    @map("voucher_id") @db.Char(36)
+  totalAmount        Decimal                    @map("total_amount") @db.Decimal(10, 2)
+  paymentStatus      String                     @default("pending") @map("payment_status")
+  provider           String?                    @db.VarChar(100)
+  providerProductId  String?                    @map("provider_product_id") @db.VarChar(100)
+  providerOrderId    String?                    @map("provider_order_id") @db.VarChar(100)
+  providerStatus     String?                    @map("provider_status") @db.VarChar(50)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamp(0)
+  product            Product                    @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voucher            Voucher?                   @relation(fields: [voucherId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  identityFields     TransactionIdentityField[]
+
+  @@index([productId])
+  @@index([invoice])
+  @@index([voucherId])
+  @@map("transactions")
+}
+
+model TransactionIdentityField {
+  transactionId String           @map("transaction_id") @db.Char(36)
+  fieldTypeId   String           @map("field_type_id") @db.Char(36)
+  value         String           @db.VarChar(255)
+  transaction   Transaction      @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  fieldType     ProductFieldType @relation(fields: [fieldTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([transactionId, fieldTypeId])
+  @@map("transaction_identity_fields")
+}

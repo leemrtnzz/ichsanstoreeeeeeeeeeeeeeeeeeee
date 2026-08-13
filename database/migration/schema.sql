@@ -47,7 +47,10 @@ INSERT IGNORE INTO app_config (id, config_key, config_value, data_type, is_secre
     ('00000000-0000-0000-0000-00000000000A', 'server.token',        '',                          'string', TRUE,  'Server token (never leak)'),
     ('00000000-0000-0000-0000-00000000000B', 'provider.username',   '',                          'string', TRUE,  'Upstream provider username'),
     ('00000000-0000-0000-0000-00000000000C', 'provider.api_key',    '',                          'string', TRUE,  'Upstream provider API key'),
-    ('00000000-0000-0000-0000-00000000000D', 'provider.base_url',   '',                          'string', FALSE, 'Upstream provider API base URL');
+    ('00000000-0000-0000-0000-00000000000D', 'provider.base_url',   '',                          'string', FALSE, 'Upstream provider API base URL'),
+    ('00000000-0000-0000-0000-00000000000E', 'provider.preflix.token',   '',                    'string', TRUE,  'Preflix token (dari login dashboard)'),
+    ('00000000-0000-0000-0000-00000000000F', 'provider.preflix.id_user','',                     'string', TRUE,  'Preflix user ID'),
+    ('00000000-0000-0000-0000-000000000010', 'provider.preflix.email',   '',                    'string', FALSE, 'Preflix email (referensi)');
 
 -- ---------------------------------------------------------------------------
 -- 2) BANNERS
@@ -120,11 +123,13 @@ INSERT IGNORE INTO product_field_types (id, field_key, label, placeholder, input
     ('A0000000-0000-0000-0000-000000000005', 'username', 'Username',   'username game', 'text');
 
 -- ---------------------------------------------------------------------------
--- 7) PRODUCTS
+-- 7) PRODUCTS (store catalog only — no provider-specific data)
 -- source_type:
---   * manual → price/stock managed by hand.
---   * auto   → cronjob pulls stock & price_buy from provider API; price_sell /
---              price_member recomputed from margin_*_percent.
+--   * manual → fulfilled by admin / CS by hand. No provider_sources rows.
+--   * auto   → fulfilled via provider_sources (failover across providers).
+-- Pricing note: price_sell / price_member are the store's own selling prices.
+--   For "auto" products the sync cron can recompute them from the cheapest
+--   available provider's price_buy using margin_*_percent.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS products (
     id CHAR(36) PRIMARY KEY,
@@ -141,20 +146,12 @@ CREATE TABLE IF NOT EXISTS products (
     sold_label VARCHAR(255) NULL,        -- '120rb+ terjual bulan ini'
     duration INT NULL,                   -- 30
     duration_detail VARCHAR(50) NULL,    -- 'day' / 'month' / 'year'
-    -- source & provider (auto products)
+    -- source & pricing strategy
     source_type ENUM('manual', 'auto') NOT NULL DEFAULT 'manual',
-    provider VARCHAR(100) NULL,          -- 'digiflazz', 'koalastore', ...
-    provider_product_id VARCHAR(100) NULL, -- SKU / product code at provider
-    margin_sell_percent DECIMAL(5, 2) NULL,   -- auto: sell = buy * (1 + margin)
-    margin_member_percent DECIMAL(5, 2) NULL, -- auto: member = buy * (1 + margin)
-    -- pricing
-    price_buy DECIMAL(10, 2) NOT NULL,   -- cost from provider
     price_sell DECIMAL(10, 2) NOT NULL,  -- retail price (non member)
     price_member DECIMAL(10, 2) NOT NULL,-- member price
-    -- stock & sync
-    stock INT NULL DEFAULT 100,
-    sync_status ENUM('idle', 'syncing', 'success', 'failed') DEFAULT 'idle',
-    last_synced_at TIMESTAMP NULL,
+    margin_sell_percent DECIMAL(5, 2) NULL,   -- auto: sell = buy * (1 + margin)
+    margin_member_percent DECIMAL(5, 2) NULL, -- auto: member = buy * (1 + margin)
     status ENUM('draft', 'archive', 'published') DEFAULT 'published',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -165,6 +162,8 @@ CREATE TABLE IF NOT EXISTS products (
 
 -- ---------------------------------------------------------------------------
 -- 8) PRODUCT_VARIANTS (nominal choices: '86 Diamonds', '172 Diamonds', ...)
+-- Store-level selling prices per nominal. Provider mapping lives in
+-- provider_sources (many-to-many variant ↔ provider).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_variants (
     id CHAR(36) PRIMARY KEY,
@@ -174,7 +173,6 @@ CREATE TABLE IF NOT EXISTS product_variants (
     price DECIMAL(10, 2) NOT NULL,
     is_popular BOOLEAN DEFAULT FALSE,
     is_best_value BOOLEAN DEFAULT FALSE, -- 'hemat'
-    provider_product_id VARCHAR(100) NULL, -- per-variant SKU at provider (auto)
     sort_order INT DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -184,7 +182,39 @@ CREATE TABLE IF NOT EXISTS product_variants (
 );
 
 -- ---------------------------------------------------------------------------
--- 9) PRODUCT_STEPS (how-to top-up steps, ordered)
+-- 9) PROVIDER_SOURCES (junction: variant ↔ provider that can fulfill it)
+-- A variant can be fulfilled by several providers (digiflazz, preflix, ...)
+-- with different SKUs / buy prices / stock. Order flow tries them by
+-- failover_priority until one succeeds.
+--
+-- stock semantics:
+--   * NULL  → provider does NOT report stock; still allowed to order,
+--             failover only if the actual order call fails.
+--   * >= 0  → known remaining stock; if 0, skip to next provider.
+--
+-- A 'manual' product simply has NO rows here (no auto-order). Admin may also
+-- add a provider='manual' row as an explicit last-resort fallback.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS provider_sources (
+    id CHAR(36) PRIMARY KEY,
+    product_variant_id CHAR(36) NOT NULL,
+    provider VARCHAR(50) NOT NULL,          -- 'digiflazz', 'preflix', 'manual', ...
+    provider_product_id VARCHAR(100) NULL,  -- SKU / code at provider (NULL for 'manual')
+    price_buy DECIMAL(10, 2) NULL,          -- buy cost from provider (NULL = not synced yet)
+    stock INT NULL,                         -- NULL = unknown stock, still orderable
+    is_active BOOLEAN DEFAULT TRUE,
+    failover_priority INT DEFAULT 0,        -- 1 = tried first (cheapest / most reliable)
+    sync_status ENUM('idle', 'syncing', 'success', 'failed') DEFAULT 'idle',
+    last_synced_at TIMESTAMP NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_sources_variant
+        FOREIGN KEY (product_variant_id) REFERENCES product_variants(id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- ---------------------------------------------------------------------------
+-- 10) PRODUCT_STEPS (how-to top-up steps, ordered)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_steps (
     id CHAR(36) PRIMARY KEY,
@@ -199,7 +229,7 @@ CREATE TABLE IF NOT EXISTS product_steps (
 );
 
 -- ---------------------------------------------------------------------------
--- 10) PRODUCT_REVIEWS (ulasan)
+-- 11) PRODUCT_REVIEWS (ulasan)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_reviews (
     id CHAR(36) PRIMARY KEY,
@@ -214,7 +244,7 @@ CREATE TABLE IF NOT EXISTS product_reviews (
 );
 
 -- ---------------------------------------------------------------------------
--- 11) PRODUCT_RELATED (related products, self many-to-many)
+-- 12) PRODUCT_RELATED (related products, self many-to-many)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_related (
     product_id CHAR(36) NOT NULL,
@@ -230,7 +260,7 @@ CREATE TABLE IF NOT EXISTS product_related (
 );
 
 -- ---------------------------------------------------------------------------
--- 12) PRODUCT_PAYMENT_METHODS (junction products ↔ payment_methods)
+-- 13) PRODUCT_PAYMENT_METHODS (junction products ↔ payment_methods)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_payment_methods (
     product_id CHAR(36) NOT NULL,
@@ -245,7 +275,7 @@ CREATE TABLE IF NOT EXISTS product_payment_methods (
 );
 
 -- ---------------------------------------------------------------------------
--- 13) PRODUCT_REQUIRED_FIELDS (junction product ↔ required input fields)
+-- 14) PRODUCT_REQUIRED_FIELDS (junction product ↔ required input fields)
 -- ML needs id + server; pulsa needs number; Netflix needs email.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_required_fields (
@@ -264,7 +294,7 @@ CREATE TABLE IF NOT EXISTS product_required_fields (
 );
 
 -- ---------------------------------------------------------------------------
--- 14) CATEGORIES_ITEMS (junction products ↔ categories, many-to-many)
+-- 15) CATEGORIES_ITEMS (junction products ↔ categories, many-to-many)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS categories_items (
     category_id CHAR(36) NOT NULL,
@@ -281,19 +311,20 @@ CREATE TABLE IF NOT EXISTS categories_items (
 );
 
 -- ---------------------------------------------------------------------------
--- 15) USERS
+-- 16) USERS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
     id CHAR(36) PRIMARY KEY,
     username VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
+    role ENUM('admin', 'user') DEFAULT 'user',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 -- ---------------------------------------------------------------------------
--- 16) VOUCHERS
+-- 17) VOUCHERS
 -- used_count is a denormalized aggregate counter (allowed for performance).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS vouchers (
@@ -309,7 +340,7 @@ CREATE TABLE IF NOT EXISTS vouchers (
 );
 
 -- ---------------------------------------------------------------------------
--- 17) TRANSACTIONS
+-- 18) TRANSACTIONS
 -- amount_buy / total_amount = price snapshot at purchase time (intentional:
 -- won't change even if product price changes).
 -- For "auto" products the server also stores the provider order reference.
@@ -342,7 +373,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 
 -- ---------------------------------------------------------------------------
--- 18) TRANSACTION_IDENTITY_FIELDS (identity values filled by user at checkout)
+-- 19) TRANSACTION_IDENTITY_FIELDS (identity values filled by user at checkout)
 -- Replaces the concatenated string in delivery_info with structured data.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS transaction_identity_fields (
@@ -364,8 +395,9 @@ CREATE TABLE IF NOT EXISTS transaction_identity_fields (
 CREATE INDEX idx_products_brand ON products (brand_id);
 CREATE INDEX idx_products_slug ON products (slug);
 CREATE INDEX idx_products_status ON products (status);
-CREATE INDEX idx_products_provider ON products (provider);
 CREATE INDEX idx_variants_product ON product_variants (product_id);
+CREATE INDEX idx_sources_variant ON provider_sources (product_variant_id);
+CREATE INDEX idx_sources_provider ON provider_sources (provider);
 CREATE INDEX idx_steps_product ON product_steps (product_id);
 CREATE INDEX idx_reviews_product ON product_reviews (product_id);
 CREATE INDEX idx_prf_product ON product_required_fields (product_id);

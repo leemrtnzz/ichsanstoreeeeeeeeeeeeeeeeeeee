@@ -40,6 +40,10 @@ tiket, stempel, warna mencolok, bayangan hard).
   diambil lewat `$fetch('/api/...')`. Folder `app/data/*` HANYA dummy/mock —
   jangan dijadikan sumber kebenaran, selalu ganti dengan fetch ke API saat
   ada route-nya.
+- **Prisma = ORM utama** (`prisma/schema.prisma`, Prisma 7 + driver adapter
+  `@prisma/adapter-mariadb`). Client singleton di `server/utils/prisma.ts`
+  (`prisma` auto-import di server). JANGAN pakai mysql2/raw SQL. Sync DB:
+  `npx prisma db push`; setelah ubah schema: `npx prisma generate`.
 - Auto-import Nuxt AKTIF: komponen, `useRoute`, `useRouter`, `useAsyncData`,
   `useHead`, `computed/ref/watchEffect`, dan semua file di `app/utils/` &
   `app/data/` otomatis ter-import — **JANGAN** tulis `import` manual untuk itu.
@@ -92,13 +96,21 @@ app/
   app.vue           # wrapper global (JANGAN diubah)
 server/
   api/              # route Nitro: $fetch('/api/...') dari client
-  utils/            # helper server (auth, provider client, dll)
+    providers/preflix/  # login/status/order preflix (token dari app_config)
+    xsh/                # proxy ke backend eksternal api.xsh.my.id (Hono/Express)
+  providers/        # adapter provider top-up (preflix.ts, dst) — 1 file = 1 provider
+  types/            # type server (mis. xsh.ts)
+  utils/            # helper server (appConfig.ts = baca/tulis app_config MySQL)
   cron/             # job terjadwal (sync stok/harga produk auto)
 database/
-  migration/schema.sql   # MySQL schema (3NF, English naming)
+  migration/schema.sql   # MySQL schema (3NF, English naming, provider_sources)
   seeder/                # seed data
   redis/redis.conf       # config Redis project
   redis/schema.md        # desain key Redis (anti-duplikat/oversell)
+prisma/
+  schema.prisma          # Prisma ORM (19 model) — SUMBER KEBENARAN skema
+  migrations/            # hasil npx prisma migrate
+.env                     # DATABASE_URL, NUXT_DB_*, NUXT_SESSION_PASSWORD (jangan commit)
 ```
 
 Konvensi penamaan komponen Nuxt: `components/<domain>/<Nama>.vue` dipakai di
@@ -157,39 +169,81 @@ Poin penting:
 - Status transaksi: `unpaid→paid`, `pending→process→completed|cancelled`. Fase ini
   disimulasikan di `invoiceDetail.ts` (mock) — nanti diganti fetch real + Redis guard.
 
-### C-SOURCE. PRODUK MANUAL vs AUTO (WAJIB dipahami)
+### C-SOURCE. PRODUK MANUAL vs AUTO + MULTI-PROVIDER (WAJIB dipahami)
 
 Produk punya 2 mode sumber (`products.source_type`):
 
-1. **manual** — harga & stok diatur admin langsung. Tanpa provider.
-2. **auto** — stok & `price_buy` diambil otomatis dari server provider
-   (via cronjob + API + token). `price_sell` & `price_member` dihitung dari
-   `price_buy × (1 + margin_*_percent / 100)`. Kolom `provider`,
-   `provider_product_id` (SKU), `sync_status`, `last_synced_at` jadi penting.
+1. **manual** — diisi/dipenuhi admin langsung, TANPA `provider_sources`.
+2. **auto** — dipenuhi via `provider_sources` (bisa banyak provider per varian,
+   failover otomatis). Harga jual bisa dihitung dari `price_buy` termurah
+   × `(1 + margin_*_percent / 100)` lewat cronjob sync.
 
-Kolom terkait di `products`:
+Tabel `provider_sources` (junction varian ↔ provider):
 ```ts
-source_type: 'manual' | 'auto'
-provider: string | null           // 'digiflazz', 'koalastore', ...
-provider_product_id: string | null // SKU/kode produk di provider
-margin_sell_percent: number | null   // auto: harga jual = buy × (1 + margin)
-margin_member_percent: number | null // auto: harga member = buy × (1 + margin)
-price_buy: number                   // harga beli dari provider (auto di-sync)
-price_sell: number
-price_member: number
-stock: number | null
-sync_status: 'idle' | 'syncing' | 'success' | 'failed'
-last_synced_at: string | null       // ISO
+{
+  product_variant_id: string
+  provider: 'digiflazz' | 'preflix' | 'manual' | ...   // adapter di server/providers/
+  provider_product_id: string | null   // SKU di provider (null utk 'manual')
+  price_buy: number | null             // harga beli (null = belum sync)
+  stock: number | null                 // NULL = provider tidak lapor stok → tetap boleh order
+  is_active: boolean
+  failover_priority: number            // 1 = dicoba duluan
+  sync_status: 'idle' | 'syncing' | 'success' | 'failed'
+  last_synced_at: string | null
+}
 ```
 
 Aturan:
-- Credential provider (`provider.username`, `provider.api_key`, `provider.base_url`)
-  di `app_config` dengan `is_secret = TRUE`. JANGAN hardcode token.
-- Proxy ke provider lewat `server/api/` (mis. `server/api/provider/[...].ts`),
-  baca `provider.base_url` dari `app_config`.
-- Cronjob sync (cek stok + update harga) = job Nitro di `server/cron/`, memakai
-  pola idempotency di Redis (`txn:lock:product:{id}`) agar tidak bentrok.
-- Di UI, produk auto & manual tampil sama; perbedaan hanya di data/admin.
+- **Produk manual**: cukup `products` + `product_variants`. Tidak ada baris
+  `provider_sources`. UI dan order jalan normal, pemenuhan by admin.
+- **Stock unknown (`stock = NULL`)**: provider tidak menyediakan data stok —
+  variasi tetap bisa di-order. Failover hanya terjadi kalau **panggilan order
+  gagal**, bukan karena stok tidak diketahui.
+- **Stock 0**: di-skip, lanjut ke provider berikutnya.
+- **Failover order**: ambil `provider_sources` aktif utk varian tsb, urutkan
+  `failover_priority` (harga termurah dulu), coba adapter provider satu per
+  satu → sukses berhenti, gagal lanjut; semua gagal → fallback 'manual' /
+  status menunggu admin.
+- **Adapter provider** = 1 file per provider di `server/providers/*.ts`
+  (URL/body beda-beda; interface sama: `fetchProducts/createOrder/checkStatus`).
+  Proxy lewat `server/api/`, kredensial di `app_config` (`is_secret = TRUE`).
+- Di UI, produk auto & manual tampil sama; user tidak perlu pilih server.
+
+### C-TOKEN. KREDENSIAL PROVIDER (WAJIB dipahami)
+
+Token & kredensial provider disimpan di `app_config` (MySQL via Prisma), kolom `is_secret=1`:
+```ts
+// server/utils/appConfig.ts (auto-import, pakai prisma.appConfig)
+getAppConfig(key): Promise<string|null>
+setAppConfig(key, value, isSecret?): Promise<void>
+getPreflixAuth(): Promise<{ idUser, token } | null>  // baca provider.preflix.*
+```
+
+Key preflix: `provider.preflix.token`, `provider.preflix.id_user`,
+`provider.preflix.email` (referensi).
+
+**Cara mendapat token — rekomendasi: form login di dashboard admin.**
+- Route `POST /api/providers/preflix/login` body `{ email, password }` →
+  panggil `preflixLogin()` di adapter → simpan `token`+`id_user` ke app_config.
+- Hanya token+id_user yang menetap; password TIDAK disimpan.
+- `GET /api/providers/preflix/status` → cek koneksi + saldo (tanpa bocor token).
+- `POST /api/providers/preflix/order` → order pakai token tersimpan.
+- JANGAN simpan email+password lalu cron auto-login (kecuali TTL token sudah
+  diketahui & teruji) — simpan password = risiko lebih besar.
+- Aturan: token/jangan pernah dikirim ke browser; semua di server-side.
+
+**Adapter provider (pola wajib)** — 1 file = 1 provider di `server/providers/`:
+```ts
+// server/providers/preflix.ts
+export async function preflixLogin(email, password)
+export async function preflixSaldo(auth: { idUser, token })
+export async function preflixOrder(auth, payload)
+export async function preflixHistory(idUser)
+export async function preflixTopup(auth, jumlahTopup)  // topup saldo → payment_url
+```
+Setiap provider beda URL & body — di-encapsulate di adapter sendiri. Route
+`server/api/providers/<nama>/*` cukup memanggil adapter; JANGAN tulis URL
+provider langsung di route/komponen.
 
 ### D. STRUKTUR DATA SAAT INI (WAJIB DIPAKAI — jangan ubah, hanya tambah bila perlu)
 
@@ -463,14 +517,27 @@ const hargaMulai = computed(() =>
 - Backend = monolith `server/`. Saat membuat route: `server/api/<nama>.ts`,
   panggil dari client dengan `$fetch('/api/<nama>')`. API yang butuh provider
   eksternal diproxy via route Nitro (jangan panggil pihak ketiga dari browser).
+- Provider top-up: tulis adapter di `server/providers/<nama>.ts`, route tipis di
+  `server/api/providers/<nama>/`, token baca dari `app_config` via
+  `getPreflixAuth()`/`getAppConfig()` — jangan hardcode & jangan kirim ke client.
+- Database = **Prisma** (`prisma.*` auto-import dari `server/utils/prisma.ts`).
+  Model ada di `prisma/schema.prisma` (19 tabel). Jangan pakai SQL mentah.
+- **Password WAJIB di-hash** dengan `bcryptjs`: `bcrypt.hash(pw, 10)` saat
+  register, `bcrypt.compare(pw, hash)` saat login. JANGAN pernah simpan
+  password plaintext. Contoh: `server/api/auth/register.post.ts` &
+  `server/api/auth/login.post.ts`.
+- Dependency server yang boleh dipakai: `prisma`, `@prisma/client`,
+  `@prisma/adapter-mariadb`, `bcryptjs` (sudah terpasang). Tambah dependency
+  baru hanya jika benar-benar diperlukan.
 - Halaman/komponen memakai mock `~/data/*` hanya selama route API-nya belum ada;
   begitu route dibuat, ganti ke `$fetch`. Jangan pernah memperlakukan `~/data/*`
   sebagai sumber kebenaran.
 
 ### I. TUGAS
-[TUGAS: tulis permintaanmu di sini — contoh: "Buatkan halaman `cek-invoice.vue`
-untuk cek status transaksi: form input kode transaksi, tampilkan status, rincian
-pembelian, dan tombol kembali ke beranda."]
+[TUGAS: tulis permintaanmu di sini — contoh: "Buatkan API auth login, register,
+dan pasangkan middleware: dashboard hanya boleh diakses oleh admin untuk saat ini.
+Rencana ke depan dashboard client beda lagi, jadi routing jadi (admin)/dashboard
+dan (client)/dashboard; bila perlu tambahkan kolom role di tabel users."]
 
 ### J. DEFINISI SELESAI (wajib)
 1. Halaman baru tipis, komposisi komponen, dibungkus `SiteHeader`/`SiteFooter`
@@ -490,6 +557,9 @@ pembelian, dan tombol kembali ke beranda."]
 
 ## Isi placeholder saat dipakai
 - Cukup ubah `[TUGAS: ...]` di bagian I.
+- Task aktif contoh: **API auth login + register + middleware dashboard admin-only**
+  (route `server/api/auth/*`, proteksi di `server/middleware/` atau guard Nitro,
+  kolom `role` di tabel `users`).
 - Jika butuh halaman yang serupa dengan `produk/[slug]` atau `invoice/[invoice]`
   (pakai useAsyncData + Loading/NotFound), sebutkan di tugas; jika halaman statis,
   agent akan pakai pola index.vue.

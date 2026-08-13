@@ -25,6 +25,13 @@ async function handleSubmit() {
   isSubmitting.value = true
   feedback.value = await loginMock(payload)
   isSubmitting.value = false
+  
+  if (feedback.value.sukses) {
+    const router = useRouter()
+    setTimeout(() => {
+      router.push('/dashboard')
+    }, 1000)
+  }
 }
 </script>
 

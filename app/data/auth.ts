@@ -18,27 +18,35 @@ export interface AuthResult {
 }
 
 // MOCK DATA — ganti dengan $fetch('/api/auth/login')
-export function loginMock(payload: LoginPayload): Promise<AuthResult> {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      if (payload.email && payload.password.length >= 6) {
-        resolve({ sukses: true, pesan: 'Login berhasil! Mengalihkan ke dashboard…' })
-      } else {
-        resolve({ sukses: false, pesan: 'Email atau password salah.' })
-      }
-    }, 800)
-  })
+export async function loginMock(payload: LoginPayload): Promise<AuthResult> {
+  try {
+    const res = await $fetch<any>('/api/auth/login', {
+      method: 'POST',
+      body: payload
+    })
+    return { sukses: true, pesan: res.pesan || 'Login berhasil! Mengalihkan ke dashboard…' }
+  } catch (err: any) {
+    return { sukses: false, pesan: err.data?.statusMessage || 'Login gagal' }
+  }
 }
 
 // MOCK DATA — ganti dengan $fetch('/api/auth/signup')
-export function signupMock(payload: SignupPayload): Promise<AuthResult> {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      if (payload.password !== payload.konfirmasiPassword) {
-        resolve({ sukses: false, pesan: 'Konfirmasi password tidak cocok.' })
-        return
+export async function signupMock(payload: SignupPayload): Promise<AuthResult> {
+  if (payload.password !== payload.konfirmasiPassword) {
+    return { sukses: false, pesan: 'Konfirmasi password tidak cocok.' }
+  }
+  try {
+    const res = await $fetch<any>('/api/auth/register', {
+      method: 'POST',
+      body: {
+        nama: payload.nama,
+        email: payload.email,
+        password: payload.password,
+        konfirmasiPassword: payload.konfirmasiPassword
       }
-      resolve({ sukses: true, pesan: 'Akun berhasil dibuat! Silakan login.' })
-    }, 800)
-  })
+    })
+    return { sukses: true, pesan: res.pesan || 'Akun berhasil dibuat! Silakan login.' }
+  } catch (err: any) {
+    return { sukses: false, pesan: err.data?.statusMessage || 'Pendaftaran gagal' }
+  }
 }

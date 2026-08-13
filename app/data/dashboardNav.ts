@@ -40,6 +40,7 @@ export function getDashboardNavGroups(): DashboardNavGroup[] {
       items: [
         { label: 'Pengaturan Umum', icon: '🛠️', to: '/dashboard/app-config' },
         { label: 'Metode Pembayaran', icon: '💳', to: '/dashboard/app-config/pembayaran' },
+        { label: 'Provider Preflix', icon: '🔑', to: '/dashboard/app-config/preflix' },
       ],
     },
     {
