@@ -1,0 +1,6 @@
+<template>
+  <div class="min-h-screen bg-paper font-body text-ink antialiased">
+    <NuxtRouteAnnouncer />
+    <NuxtPage />
+  </div>
+</template>

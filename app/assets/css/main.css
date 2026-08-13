@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+/* Self-hosted fonts (no runtime dependency on Google Fonts CDN) */
+@import "@fontsource/archivo/700.css";
+@import "@fontsource/archivo/800.css";
+@import "@fontsource/archivo/900.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
+@theme {
+  /* ---- Color tokens: "arcade top-up kiosk" palette ---- */
+  --color-ink: #101014;
+  /* near-black, borders + primary text */
+  --color-paper: #FFF4D6;
+  /* warm ticket-paper base */
+  --color-paper-dim: #FBEBBB;
+  /* recessed panels on paper */
+  --color-volt: #C6FF3D;
+  /* acid lime — "topped up" / success energy */
+  --color-pop: #FF3D6E;
+  /* hot magenta-red — CTAs, popular tags */
+  --color-signal: #3D6BFF;
+  /* electric blue — links, secondary actions */
+  --color-ink-soft: #55555C;
+  /* muted ink for supporting text */
+  --color-surface: #FFFFFF;
+  /* card surface */
+
+  /* ---- Type families ---- */
+  --font-display: "Archivo", "Arial Black", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "Courier New", monospace;
+
+  /* ---- Hard shadows (the signature) ---- */
+  --shadow-brut-sm: 3px 3px 0 0 var(--color-ink);
+  --shadow-brut: 6px 6px 0 0 var(--color-ink);
+  --shadow-brut-lg: 10px 10px 0 0 var(--color-ink);
+  --shadow-brut-pop: 6px 6px 0 0 var(--color-pop);
+  --shadow-brut-pop-sm: 4px 4px 0 0 var(--color-pop);
+  --shadow-brut-signal: 6px 6px 0 0 var(--color-signal);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  background-image:
+    radial-gradient(circle, rgba(16, 16, 20, 0.14) 1.4px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+::selection {
+  background-color: var(--color-ink);
+  color: var(--color-volt);
+}
+
+/* Visible keyboard focus, everywhere, no exceptions */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Ticket punch-notch used on voucher-style cards */
+.ticket-notch::before,
+.ticket-notch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  background: var(--color-paper);
+  border: 3px solid var(--color-ink);
+  border-radius: 9999px;
+  transform: translateY(-50%);
+  z-index: 10;
+}
+
+.ticket-notch::before {
+  left: -14px;
+}
+
+.ticket-notch::after {
+  right: -14px;
+}
+
+/* Marquee ticker */
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 26s linear infinite;
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-50%);
+  }
+}
