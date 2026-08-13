@@ -59,8 +59,7 @@ const socials = [
       </div>
 
       <div class="mt-12 flex flex-col items-start justify-between gap-4 border-t-4 border-paper/20 pt-6 sm:flex-row sm:items-center">
-        <p class="text-xs text-paper/60">© 2026 ICHSANSTORE.ID. Semua hak dilindungi.</p>
-        <p class="font-mono text-xs text-paper/40">dibangun ulang dengan Nuxt 4 + Tailwind CSS 4</p>
+        <p class="text-xs text-paper/60">© {{ new Date().getFullYear() }} ICHSANSTORE.ID. Semua hak dilindungi.</p>
       </div>
     </div>
   </footer>

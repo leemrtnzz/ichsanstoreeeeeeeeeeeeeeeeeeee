@@ -44,10 +44,6 @@ tiket, stempel, warna mencolok, bayangan hard).
   `@prisma/adapter-mariadb`). Client singleton di `server/utils/prisma.ts`
   (`prisma` auto-import di server). JANGAN pakai mysql2/raw SQL. Sync DB:
   `npx prisma db push`; setelah ubah schema: `npx prisma generate`.
-  > ⚠️ **PATCH node_modules**: adapter-mariadb punya bug parse TIMESTAMP
-  > (`new Date("YYYY-MM-DD HH:MM:SSZ")` → Invalid time value). Sudah di-patch
-  > di `node_modules/@prisma/adapter-mariadb/dist/index.mjs` (mapRow). Kalau
-  > `npm install` menimpa, patch ulang manual (lihat catatan di bawah).
 - Auto-import Nuxt AKTIF: komponen, `useRoute`, `useRouter`, `useAsyncData`,
   `useHead`, `computed/ref/watchEffect`, dan semua file di `app/utils/` &
   `app/data/` otomatis ter-import — **JANGAN** tulis `import` manual untuk itu.
@@ -70,8 +66,8 @@ Struktur folder (ikut pola ini):
 app/
   pages/                # halaman; tipis = hanya komposisi komponen
     index.vue               # landing (/)
-    produk/[slug].vue       # detail BRAND + varian (/produk/{brandSlug})
-    cek-transaksi.vue       # cari invoice (/cek-transaksi)
+    produk/[slug].vue       # detail produk (/produk/...)
+    check-transaction.vue       # cari invoice (/check-transaction)
     invoice/[invoice].vue   # status invoice (/invoice/...)
     leaderboard.vue         # top pembeli (/leaderboard)
     login.vue               # (/login)
@@ -218,27 +214,6 @@ Aturan:
   brand diambil dari `nama_kategori` preflix — JANGAN jadikan "Preflix" sebagai
   brand.
 
-### C-FIELDS. FIELD INPUT PRODUK (form_email/otp/catatan/durasi)
-
-Preflix memberi flag `form_email/form_otp/form_catatan/form_durasi` per produk:
-- **1** → produk butuh field itu (ditampilkan di form checkout & dikirim ke
-  body order provider).
-- **0 / null** → tidak butuh field.
-
-Mapping ke `product_required_fields` (katalog `product_field_types`):
-`form_email→email`, `form_otp→otp`, `form_catatan→catatan`, `form_durasi→durasi`.
-Sync preflix sudah mengisi ini. Halaman `/produk/{brandSlug}` menampilkan
-`requiredFields` **per varian** (tiap produk brand bisa beda field).
-
-Alur order (`POST /api/orders`):
-- Produk **auto** → body order dikirim ke provider dengan field form yang aktif
-  (mis. `{ koneksi:'order', id_produk:SKU, harga, form_otp:0, email, catatan, durasi }`).
-- Produk **manual** → tanpa panggil provider; transaksi dibuat `pending`
-  (menunggu admin/CS).
-- **Form yang diisi user SELALU disimpan** di `transaction_identity_fields`
-  (transaction_id, field_type_id, value) — untuk produk auto & manual.
-  Ini jawaban "form manual disimpan di mana?" → `transactions` + `transaction_identity_fields`.
-
 ### C-TOKEN. KREDENSIAL PROVIDER (WAJIB dipahami)
 
 Token & kredensial provider disimpan di `app_config` (MySQL via Prisma), kolom `is_secret=1`:
@@ -316,13 +291,9 @@ export const categories = ['Top Up', 'Voucher', 'Pulsa', 'Hiburan'] as const
 export const stats: { value: string; label: string }[]  // 500+ / 0 / 24
 ```
 
-**2) `app/data/produk.ts`** — detail brand di halaman `/produk/{brandSlug}`.
-Katalog menampilkan BRAND (`GET /api/brands`), bukan semua produk. Halaman
-detail memanggil `GET /api/products/{brandSlug}` yang mengembalikan brand +
-produk-produknya sebagai `varian` (setiap varian membawa `provider` &
-`providerProductId` dari `provider_sources` utk order).
+**2) `app/data/produk.ts`** — detail produk halaman `/produk/[slug]`.
 Interface frontend ini dipetakan dari schema DB (lihat C-SOURCE untuk
-`source_type`/provider; brand = brand PRODUK, bukan seller).
+`source_type`/provider; kategori via junction `categories_items`).
 ```ts
 export interface ProdukVarian {
   id: string
@@ -461,12 +432,8 @@ Global landing (dipakai index.vue): `SiteHeader` (dalamnya `MarqueeBar`),
 `SiteFooter`, `HeroSection`, `PopularSection`, `CatalogSection`,
 `StepsSection`, `VoucherCard`.
 
-Produk/Brand (`/produk/{brandSlug}`): `ProductBreadcrumb`, `ProductTicket`,
-`ProductInfo`, `PurchasePanel`, `RelatedProducts`, `ProductLoading`,
-`ProductNotFound`.
-- Slug di URL = slug BRAND. `GET /api/products/{brandSlug}` → brand +
-  produk-produknya sebagai `varian` (tiap varian punya `provider`/`providerProductId`
-  dari `provider_sources`).
+Produk (`/produk/[slug]`): `ProductBreadcrumb`, `ProductTicket`, `ProductInfo`,
+`PurchasePanel`, `RelatedProducts`, `ProductLoading`, `ProductNotFound`.
 - `ProductTicket` / `ProductInfo` / `PurchasePanel` menerima `product: Produk`.
 - `RelatedProducts` menerima `items: ProdukTerkait[]`.
 - `PurchasePanel` punya state internal (varian/metode/User ID), memunculkan
@@ -593,7 +560,78 @@ const hargaMulai = computed(() =>
   sebagai sumber kebenaran.
 
 ### I. TUGAS
-[TUGAS: buatkan api dari schema prisma nya. saya ingin mencoba melihat realtime data produk di halaman depan dan juga sudah support ke product/slug nya
+[TUGAS: navlist//
+
+<script setup lang="ts">
+import { getDashboardNavGroups } from '~/data/dashboardNav'
+
+const route = useRoute()
+const groups = getDashboardNavGroups()
+
+const openGroups = ref<Record<string, boolean>>(
+  Object.fromEntries(
+    groups.map((g) => [g.key, g.items.some((item) => route.path.startsWith(item.to))]),
+  ),
+)
+
+function toggleGroup(key: string) {
+  openGroups.value[key] = !openGroups.value[key]
+}
+
+function isActive(to: string) {
+  return route.path === to
+}
+</script>
+
+<template>
+  <nav class="flex flex-col gap-2 overflow-y-auto p-3">
+    <div v-for="group in groups" :key="group.key" class="border-2 border-ink bg-paper shadow-brut-sm">
+      <button
+        type="button"
+        class="flex w-full items-center justify-between px-3 py-2 font-display text-sm font-extrabold uppercase tracking-tight text-ink"
+        :aria-expanded="openGroups[group.key]"
+        @click="toggleGroup(group.key)"
+      >
+        <span class="flex items-center gap-2">
+          <span aria-hidden="true">{{ group.icon }}</span>
+          {{ group.label }}
+        </span>
+        <span aria-hidden="true">{{ openGroups[group.key] ? '▲' : '▼' }}</span>
+      </button>
+
+      <ul v-if="openGroups[group.key]" class="border-t-2 border-ink bg-surface">
+        <li v-for="item in group.items" :key="item.to">
+          <NuxtLink
+            :to="item.to"
+            class="flex items-center gap-2 border-b-2 border-ink px-3 py-2 font-mono text-xs uppercase tracking-widest last:border-b-0"
+            :class="isActive(item.to) ? 'bg-volt text-ink' : 'text-ink-soft hover:bg-paper-dim'"
+          >
+            <span aria-hidden="true">{{ item.icon }}</span>
+            {{ item.label }}
+          </NuxtLink>
+        </li>
+      </ul>
+    </div>
+  </nav>
+</template>
+
+sidebar//
+<script setup lang="ts">
+// Sidebar selalu tampil, bisa di-collapse dari dalam (NavList)
+</script>
+
+<template>
+  <aside class="w-full shrink-0 border-b-4 border-ink bg-surface md:w-64 md:border-b-0 md:border-r-4">
+    <div class="border-b-4 border-ink bg-ink px-4 py-4">
+      <p class="font-display text-lg font-black uppercase tracking-tight text-paper">
+        🕹️ Kiosk Admin
+      </p>
+    </div>
+    <DashboardNavList />
+  </aside>
+</template>
+
+nah tugas kamu buatkan  ini jadi ada button show dan close sidebar, tentu responsive untuk mobile juga
 "]
 
 ### J. DEFINISI SELESAI (wajib)

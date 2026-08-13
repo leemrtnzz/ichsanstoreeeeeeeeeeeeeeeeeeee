@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const navLinks = [
   { label: 'Topup', href: '/#topup', icon: '🎮' },
-  { label: 'Cek Transaksi', href: '/cek-transaksi', icon: '🧾' },
+  { label: 'Cek Transaksi', href: '/check-transaction', icon: '🧾' },
   { label: 'Leaderboard', href: '/leaderboard', icon: '🏆' }
 ]
 

@@ -32,7 +32,7 @@ import { stats } from '~/data/games'
             Mulai Top Up →
           </a>
           <a
-            href="#cek"
+            href="/check-transaction"
             class="rounded-xl border-4 border-ink bg-surface px-7 py-4 font-display text-base font-bold uppercase shadow-brut-sm transition hover:-translate-y-1 hover:shadow-brut"
           >
             Cek Transaksi
