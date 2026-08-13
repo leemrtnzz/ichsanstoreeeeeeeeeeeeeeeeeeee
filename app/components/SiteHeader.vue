@@ -6,6 +6,17 @@ const navLinks = [
 ]
 
 const searchQuery = ref('')
+
+const isLoggedIn = ref(false)
+
+onMounted(async () => {
+  try {
+    await $fetch('/api/auth/me')
+    isLoggedIn.value = true
+  } catch {
+    isLoggedIn.value = false
+  }
+})
 </script>
 
 <template>
@@ -39,18 +50,29 @@ const searchQuery = ref('')
         <button class="rounded-xl border-4 border-ink bg-surface p-2.5 shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut md:hidden">
           🔍
         </button>
-        <a
-          href="/login"
-          class="hidden rounded-xl border-4 border-ink bg-surface px-4 py-2.5 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut sm:block"
-        >
-          Masuk
-        </a>
-        <a
-          href="/signup"
-          class="hidden rounded-xl border-4 border-ink bg-pop text-white px-4 py-2.5 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut sm:block"
-        >
-          Daftar
-        </a>
+
+        <template v-if="isLoggedIn">
+          <a
+            href="/dashboard"
+            class="hidden rounded-xl border-4 border-ink bg-pop text-white px-4 py-2.5 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut sm:block"
+          >
+            🧑‍💻 Dashboard
+          </a>
+        </template>
+        <template v-else>
+        <a  
+            href="/login"
+            class="hidden rounded-xl border-4 border-ink bg-surface px-4 py-2.5 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut sm:block"
+          >
+            Masuk
+          </a>
+          <a
+            href="/signup"
+            class="hidden rounded-xl border-4 border-ink bg-pop text-white px-4 py-2.5 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut sm:block"
+          >
+            Daftar
+          </a>
+        </template>
       </div>
     </div>
 

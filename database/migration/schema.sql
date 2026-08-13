@@ -120,7 +120,10 @@ INSERT IGNORE INTO product_field_types (id, field_key, label, placeholder, input
     ('A0000000-0000-0000-0000-000000000002', 'email',    'Email',      'nama@email.com','email'),
     ('A0000000-0000-0000-0000-000000000003', 'number',   'No. HP',     '08xxxxxxxxxx', 'tel'),
     ('A0000000-0000-0000-0000-000000000004', 'server',   'Server',     'Server 1',     'text'),
-    ('A0000000-0000-0000-0000-000000000005', 'username', 'Username',   'username game', 'text');
+    ('A0000000-0000-0000-0000-000000000005', 'username', 'Username',   'username game', 'text'),
+    ('A0000000-0000-0000-0000-000000000006', 'otp',      'Kode OTP',   'Kode OTP',     'text'),
+    ('A0000000-0000-0000-0000-000000000007', 'catatan',  'Catatan',    'Catatan tambahan', 'text'),
+    ('A0000000-0000-0000-0000-000000000008', 'durasi',   'Durasi',     'misal: 1 Bulan','text');
 
 -- ---------------------------------------------------------------------------
 -- 7) PRODUCTS (store catalog only — no provider-specific data)

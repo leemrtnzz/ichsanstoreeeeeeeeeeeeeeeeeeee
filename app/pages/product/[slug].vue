@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { getProdukMock } from '~/data/produk'
-
 const route = useRoute()
-const slug = computed(() => route.params.slug)
-// TODO: ganti mock dengan fetch asli, contoh: $fetch(`/api/produk/${slug.value}`)
-const { data: product, pending, error } = await useAsyncData(
- () => `produk-${slug.value}`,
- () => getProdukMock(slug.value),
+const slug = computed(() => String(route.params.slug ?? ''))
+
+// Ambil data brand dari endpoint API Prisma (slug = slug BRAND).
+const { data: product, pending, error } = await useFetch(
+  () => `/api/products/${slug.value}`,
+  { key: `produk-${slug.value}` },
 )
 
 useHead(() => ({
- title: product.value ? `${product.value.nama} — Top Up Instan` : 'Produk',
+  title: product.value ? `${product.value.nama} — Top Up Instan` : 'Produk',
 }))
 </script>
 
@@ -21,7 +20,7 @@ useHead(() => ({
     <ProductLoading v-if="pending" />
     <ProductNotFound v-else-if="error || !product" />
 
-     <template v-else>
+    <template v-else>
       <ProductBreadcrumb :product="product" />
 
       <main class="mx-auto max-w-6xl px-4 py-8 md:py-12">
@@ -31,13 +30,13 @@ useHead(() => ({
             <ProductInfo :product="product" />
           </div>
 
-    <PurchasePanel :product="product" />
-       </div>
+          <PurchasePanel :product="product" />
+        </div>
 
-         <RelatedProducts :items="product.terkait" />
+        <RelatedProducts :items="product.terkait" />
       </main>
     </template>
 
     <SiteFooter />
-    </div>
+  </div>
 </template>

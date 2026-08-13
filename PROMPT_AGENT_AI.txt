@@ -44,6 +44,10 @@ tiket, stempel, warna mencolok, bayangan hard).
   `@prisma/adapter-mariadb`). Client singleton di `server/utils/prisma.ts`
   (`prisma` auto-import di server). JANGAN pakai mysql2/raw SQL. Sync DB:
   `npx prisma db push`; setelah ubah schema: `npx prisma generate`.
+  > ⚠️ **PATCH node_modules**: adapter-mariadb punya bug parse TIMESTAMP
+  > (`new Date("YYYY-MM-DD HH:MM:SSZ")` → Invalid time value). Sudah di-patch
+  > di `node_modules/@prisma/adapter-mariadb/dist/index.mjs` (mapRow). Kalau
+  > `npm install` menimpa, patch ulang manual (lihat catatan di bawah).
 - Auto-import Nuxt AKTIF: komponen, `useRoute`, `useRouter`, `useAsyncData`,
   `useHead`, `computed/ref/watchEffect`, dan semua file di `app/utils/` &
   `app/data/` otomatis ter-import — **JANGAN** tulis `import` manual untuk itu.
@@ -66,7 +70,7 @@ Struktur folder (ikut pola ini):
 app/
   pages/                # halaman; tipis = hanya komposisi komponen
     index.vue               # landing (/)
-    produk/[slug].vue       # detail produk (/produk/...)
+    produk/[slug].vue       # detail BRAND + varian (/produk/{brandSlug})
     cek-transaksi.vue       # cari invoice (/cek-transaksi)
     invoice/[invoice].vue   # status invoice (/invoice/...)
     leaderboard.vue         # top pembeli (/leaderboard)
@@ -208,6 +212,32 @@ Aturan:
   (URL/body beda-beda; interface sama: `fetchProducts/createOrder/checkStatus`).
   Proxy lewat `server/api/`, kredensial di `app_config` (`is_secret = TRUE`).
 - Di UI, produk auto & manual tampil sama; user tidak perlu pilih server.
+- **PENTING — BRAND vs SELLER**: `brands` = brand PRODUK (Netflix, Spotify,
+  Canva, Mobile Legends, ...), BUKAN seller. Seller (digiflazz/preflix) disimpan
+  sebagai kolom `provider` di `provider_sources`. Saat sync katalog preflix,
+  brand diambil dari `nama_kategori` preflix — JANGAN jadikan "Preflix" sebagai
+  brand.
+
+### C-FIELDS. FIELD INPUT PRODUK (form_email/otp/catatan/durasi)
+
+Preflix memberi flag `form_email/form_otp/form_catatan/form_durasi` per produk:
+- **1** → produk butuh field itu (ditampilkan di form checkout & dikirim ke
+  body order provider).
+- **0 / null** → tidak butuh field.
+
+Mapping ke `product_required_fields` (katalog `product_field_types`):
+`form_email→email`, `form_otp→otp`, `form_catatan→catatan`, `form_durasi→durasi`.
+Sync preflix sudah mengisi ini. Halaman `/produk/{brandSlug}` menampilkan
+`requiredFields` **per varian** (tiap produk brand bisa beda field).
+
+Alur order (`POST /api/orders`):
+- Produk **auto** → body order dikirim ke provider dengan field form yang aktif
+  (mis. `{ koneksi:'order', id_produk:SKU, harga, form_otp:0, email, catatan, durasi }`).
+- Produk **manual** → tanpa panggil provider; transaksi dibuat `pending`
+  (menunggu admin/CS).
+- **Form yang diisi user SELALU disimpan** di `transaction_identity_fields`
+  (transaction_id, field_type_id, value) — untuk produk auto & manual.
+  Ini jawaban "form manual disimpan di mana?" → `transactions` + `transaction_identity_fields`.
 
 ### C-TOKEN. KREDENSIAL PROVIDER (WAJIB dipahami)
 
@@ -245,6 +275,27 @@ Setiap provider beda URL & body — di-encapsulate di adapter sendiri. Route
 `server/api/providers/<nama>/*` cukup memanggil adapter; JANGAN tulis URL
 provider langsung di route/komponen.
 
+### C-AUTH. SESSION LOGIN (JWT + INTERNAL STORAGE — WAJIB)
+
+Session login memakai **JWT** (pakai `jose`) yang disimpan di **internal
+storage Nitro** (file `.data/nitro` saat dev). Cookie hanya berisi token JWT
+(httpOnly); payload user ada di server-side storage → bisa di-revoke saat logout.
+
+```ts
+// server/utils/session.ts (auto-import)
+createSession(event, { id, email, username, role }): Promise<string>  // set cookie + storage
+getSessionUser(event): Promise<SessionUser | null>                    // verify JWT + cek storage
+destroySession(event): Promise<void>                                  // hapus storage + cookie
+```
+
+- Login: `POST /api/auth/login` → `createSession()`.
+- Logout: `POST /api/auth/logout` → `destroySession()`.
+- Cek user saat ini: `GET /api/auth/me`.
+- Proteksi dashboard: `server/middleware/admin.ts` (block route `/dashboard*` &
+  `/api/dashboard*` jika bukan admin).
+- Sekret dari `NUXT_SESSION_PASSWORD` (env). Password user di-hash bcrypt
+  (`bcryptjs`). JANGAN simpan password plaintext.
+
 ### D. STRUKTUR DATA SAAT INI (WAJIB DIPAKAI — jangan ubah, hanya tambah bila perlu)
 
 Semua data ditaruh di `app/data/`. Setiap file berisi **interface + fungsi mock**
@@ -265,9 +316,13 @@ export const categories = ['Top Up', 'Voucher', 'Pulsa', 'Hiburan'] as const
 export const stats: { value: string; label: string }[]  // 500+ / 0 / 24
 ```
 
-**2) `app/data/produk.ts`** — detail produk halaman `/produk/[slug]`.
+**2) `app/data/produk.ts`** — detail brand di halaman `/produk/{brandSlug}`.
+Katalog menampilkan BRAND (`GET /api/brands`), bukan semua produk. Halaman
+detail memanggil `GET /api/products/{brandSlug}` yang mengembalikan brand +
+produk-produknya sebagai `varian` (setiap varian membawa `provider` &
+`providerProductId` dari `provider_sources` utk order).
 Interface frontend ini dipetakan dari schema DB (lihat C-SOURCE untuk
-`source_type`/provider; kategori via junction `categories_items`).
+`source_type`/provider; brand = brand PRODUK, bukan seller).
 ```ts
 export interface ProdukVarian {
   id: string
@@ -406,8 +461,12 @@ Global landing (dipakai index.vue): `SiteHeader` (dalamnya `MarqueeBar`),
 `SiteFooter`, `HeroSection`, `PopularSection`, `CatalogSection`,
 `StepsSection`, `VoucherCard`.
 
-Produk (`/produk/[slug]`): `ProductBreadcrumb`, `ProductTicket`, `ProductInfo`,
-`PurchasePanel`, `RelatedProducts`, `ProductLoading`, `ProductNotFound`.
+Produk/Brand (`/produk/{brandSlug}`): `ProductBreadcrumb`, `ProductTicket`,
+`ProductInfo`, `PurchasePanel`, `RelatedProducts`, `ProductLoading`,
+`ProductNotFound`.
+- Slug di URL = slug BRAND. `GET /api/products/{brandSlug}` → brand +
+  produk-produknya sebagai `varian` (tiap varian punya `provider`/`providerProductId`
+  dari `provider_sources`).
 - `ProductTicket` / `ProductInfo` / `PurchasePanel` menerima `product: Produk`.
 - `RelatedProducts` menerima `items: ProdukTerkait[]`.
 - `PurchasePanel` punya state internal (varian/metode/User ID), memunculkan
@@ -534,10 +593,8 @@ const hargaMulai = computed(() =>
   sebagai sumber kebenaran.
 
 ### I. TUGAS
-[TUGAS: tulis permintaanmu di sini — contoh: "Buatkan API auth login, register,
-dan pasangkan middleware: dashboard hanya boleh diakses oleh admin untuk saat ini.
-Rencana ke depan dashboard client beda lagi, jadi routing jadi (admin)/dashboard
-dan (client)/dashboard; bila perlu tambahkan kolom role di tabel users."]
+[TUGAS: buatkan api dari schema prisma nya. saya ingin mencoba melihat realtime data produk di halaman depan dan juga sudah support ke product/slug nya
+"]
 
 ### J. DEFINISI SELESAI (wajib)
 1. Halaman baru tipis, komposisi komponen, dibungkus `SiteHeader`/`SiteFooter`

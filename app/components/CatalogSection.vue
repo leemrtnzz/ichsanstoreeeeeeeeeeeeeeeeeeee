@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { categories, gameGrid } from '~/data/games'
+const active = ref<string>('Semua')
+const visibleCount = ref(12)
 
-const active = ref<(typeof categories)[number]>('Top Up')
-const visibleCount = ref(8)
+// Fetch brand dari API (katalog menampilkan brand, bukan semua produk)
+const { data: brands } = await useFetch('/api/brands')
 
-const visibleGames = computed(() => gameGrid.slice(0, visibleCount.value))
+// Kategori brand — saat ini brand tanpa kategori, kita tampilkan semua.
+// (Bila nanti brand diberi kategori, filter di sini.)
+const categories = computed(() => ['Semua'])
+
+const visibleBrands = computed(() => {
+  if (!brands.value) return []
+  return brands.value.slice(0, visibleCount.value)
+})
 
 function showMore() {
-  visibleCount.value = Math.min(visibleCount.value + 4, gameGrid.length)
+  visibleCount.value = Math.min(visibleCount.value + 12, brands.value?.length ?? 0)
 }
 </script>
 
@@ -15,7 +23,7 @@ function showMore() {
   <section class="border-y-4 border-ink bg-paper-dim">
     <div class="mx-auto max-w-7xl px-4 py-14 sm:px-6">
       <!-- Tabs -->
-      <div class="mb-8 flex flex-wrap gap-3">
+      <div v-if="categories.length > 1" class="mb-8 flex flex-wrap gap-3">
         <button
           v-for="cat in categories"
           :key="cat"
@@ -32,14 +40,14 @@ function showMore() {
 
       <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4">
         <VoucherCard
-          v-for="(game, i) in visibleGames"
-          :key="game.name"
-          :game="game"
+          v-for="(brand, i) in visibleBrands"
+          :key="brand.slug"
+          :game="brand"
           :index="i"
         />
       </div>
 
-      <div v-if="visibleCount < gameGrid.length" class="mt-10 text-center">
+      <div v-if="visibleCount < (brands?.length ?? 0)" class="mt-10 text-center">
         <button
           type="button"
           class="rounded-xl border-4 border-ink bg-surface px-6 py-3 font-display text-sm font-bold uppercase shadow-brut-sm transition hover:-translate-y-0.5 hover:shadow-brut"

@@ -6,8 +6,7 @@ const props = defineProps<{ product: Produk }>()
 
 const varianTerpilih = ref<string | null>(null)
 const metodeTerpilih = ref<string | null>(null)
-const userId = ref('')
-const zoneId = ref('')
+const formValues = ref<Record<string, string>>({})
 const sedangCheckout = ref(false)
 const showModal = ref(false)
 const router = useRouter()
@@ -26,20 +25,34 @@ const varianDipilih = computed(
   () => props.product.varian.find((v) => v.id === varianTerpilih.value) ?? null,
 )
 
+// Reset form saat varian berganti (setiap varian bisa beda field).
+watch(varianDipilih, () => {
+  formValues.value = {}
+})
+
+const fields = computed<{ id: string; label: string; placeholder?: string; type: string }[]>(
+  () => (varianDipilih.value as any)?.requiredFields ?? [],
+)
+
 const diskonPersen = (v: ProdukVarian) => {
   if (!v.hargaCoret) return 0
   return Math.round(100 - (v.harga / v.hargaCoret) * 100)
 }
 
+const semuaFieldTerisi = computed(() =>
+  fields.value.every(f => (formValues.value[f.id] ?? '').trim().length > 0),
+)
+
 const bisaCheckout = computed(
-  () => Boolean(varianTerpilih.value && metodeTerpilih.value && userId.value.trim()),
+  () => Boolean(varianTerpilih.value && metodeTerpilih.value && semuaFieldTerisi.value),
 )
 
 const orderData = computed(() => {
   const m = props.product.metodeBayar.find(x => x.id === metodeTerpilih.value)
+  const account = fields.value.map(f => `${f.label}: ${formValues.value[f.id] ?? ''}`).join(' | ')
   return {
-    accountLabel: 'ID Tujuan',
-    accountValue: userId.value + (zoneId.value ? ` (${zoneId.value})` : ''),
+    accountLabel: 'Data Akun',
+    accountValue: account || '—',
     itemName: varianDipilih.value?.label ?? '',
     productName: props.product.nama,
     paymentMethod: m?.label ?? ''
@@ -51,30 +64,27 @@ function prosesTopUp() {
   showModal.value = true
 }
 
-function confirmOrder() {
+async function confirmOrder() {
   if (sedangCheckout.value) return
   showModal.value = false
   sedangCheckout.value = true
 
-  // TODO: ganti mock dengan fetch asli ke server, contoh:
-  //   const { invoice } = await $fetch('/api/transactions', { method: 'POST', body: orderData })
-  // Idempotency & anti-double-order dijaga SERVER-SIDE via Redis (lihat database/redis/schema.md).
-  const invoiceNumber = createInvoiceMock({
-    product: orderData.value.productName,
-    productImage: '/images/products/ml.webp',
-    itemName: orderData.value.itemName,
-    accountLabel: orderData.value.accountLabel,
-    accountId: orderData.value.accountValue,
-    price: varianDipilih.value?.harga ?? 0,
-    qty: 1,
-    fee: 0,
-    paymentMethod: orderData.value.paymentMethod,
-  })
-
-  setTimeout(() => {
+  try {
+    // Server-side: produk auto → order ke provider; manual → simpan transaksi.
+    const res = await $fetch<{ status: string; invoice: string }>('/api/orders', {
+      method: 'POST',
+      body: {
+        productId: varianDipilih.value?.id,
+        fields: formValues.value,
+        amount: varianDipilih.value?.harga ?? 0,
+      },
+    })
+    router.push(`/invoice/${res.invoice}`)
+  } catch (e: any) {
     sedangCheckout.value = false
-    router.push(`/invoice/${invoiceNumber}`)
-  }, 600)
+    showModal.value = false
+    alert(e?.data?.statusMessage || 'Order gagal. Coba lagi.')
+  }
 }
 </script>
 
@@ -86,65 +96,56 @@ function confirmOrder() {
         {{ product.nama }}
       </h1>
 
-      <!-- Input akun -->
-      <div class="mt-6 space-y-3">
+      <!-- Field input dinamis sesuai varian -->
+      <div v-if="fields.length > 0" class="mt-6 space-y-3">
         <p class="font-display text-xs font-extrabold uppercase tracking-wide text-ink-soft">1. Data Akun</p>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="user-id" class="mb-1 block font-mono text-[11px] uppercase text-ink-soft">User ID</label>
+        <div class="grid grid-cols-1 gap-3" :class="fields.length > 2 ? 'md:grid-cols-2' : ''">
+          <div v-for="f in fields" :key="f.id">
+            <label :for="`field-${f.id}`" class="mb-1 block font-mono text-[11px] uppercase text-ink-soft">
+              {{ f.label }}
+            </label>
             <input
-              id="user-id"
-              v-model="userId"
-              type="text"
+              :id="`field-${f.id}`"
+              v-model="formValues[f.id]"
+              :type="f.type === 'number' ? 'text' : f.type"
               inputmode="numeric"
-              placeholder="123456789"
-              class="w-full border-4 border-ink bg-paper px-3 py-2 font-mono text-sm outline-none placeholder:text-ink-soft/60 focus-visible:outline-3 focus-visible:outline-signal"
-            />
-          </div>
-          <div>
-            <label for="zone-id" class="mb-1 block font-mono text-[11px] uppercase text-ink-soft">Zone ID</label>
-            <input
-              id="zone-id"
-              v-model="zoneId"
-              type="text"
-              inputmode="numeric"
-              placeholder="1234"
+              :placeholder="f.placeholder"
               class="w-full border-4 border-ink bg-paper px-3 py-2 font-mono text-sm outline-none placeholder:text-ink-soft/60 focus-visible:outline-3 focus-visible:outline-signal"
             />
           </div>
         </div>
       </div>
 
-      <!-- Pilih nominal -->
+      <!-- Pilih produk (varian brand) -->
       <div class="mt-6 space-y-3">
-        <p class="font-display text-xs font-extrabold uppercase tracking-wide text-ink-soft">2. Pilih Nominal</p>
-        <div class="grid grid-cols-2 gap-3">
+        <p class="font-display text-xs font-extrabold uppercase tracking-wide text-ink-soft">
+          {{ fields.length > 0 ? '2. Pilih Produk' : '1. Pilih Produk' }}
+        </p>
+        <div class="grid grid-cols-1 gap-3">
           <button
             v-for="v in product.varian"
             :key="v.id"
             type="button"
-            class="relative border-4 border-ink px-3 py-2.5 text-left transition-transform hover:-translate-y-0.5"
+            class="relative flex items-center justify-between border-4 border-ink px-3 py-2.5 text-left transition-transform hover:-translate-y-0.5"
             :class="varianTerpilih === v.id ? 'bg-volt shadow-brut-sm' : 'bg-paper-dim shadow-brut-sm hover:bg-paper'"
             @click="varianTerpilih = v.id"
           >
-            <span v-if="v.populer" class="absolute -top-2 -right-2 border-2 border-ink bg-signal px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-paper">
-              Populer
+            <span>
+              <p class="font-display text-sm font-extrabold leading-tight">{{ v.label }}</p>
+              <p v-if="(v as any).imageUrl" class="mt-1 font-mono text-[10px] text-ink-soft">
+                {{ (v as any).provider }} • SKU {{ (v as any).providerProductId }}
+              </p>
             </span>
-            <span v-else-if="v.hemat" class="absolute -top-2 -right-2 border-2 border-ink bg-pop px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-paper">
-              Hemat
-            </span>
-            <p class="font-display text-sm font-extrabold leading-tight">{{ v.label }}</p>
-            <p class="mt-1 font-mono text-xs font-semibold">{{ formatRupiah(v.harga) }}</p>
-            <p v-if="v.hargaCoret" class="font-mono text-[10px] text-ink-soft line-through">
-              {{ formatRupiah(v.hargaCoret) }}
-            </p>
+            <p class="font-mono text-xs font-semibold">{{ formatRupiah(v.harga) }}</p>
           </button>
         </div>
       </div>
 
       <!-- Metode pembayaran -->
-      <div class="mt-6 space-y-3">
-        <p class="font-display text-xs font-extrabold uppercase tracking-wide text-ink-soft">3. Metode Pembayaran</p>
+      <div v-if="product.metodeBayar.length > 0" class="mt-6 space-y-3">
+        <p class="font-display text-xs font-extrabold uppercase tracking-wide text-ink-soft">
+          {{ fields.length > 0 ? '3. Metode Pembayaran' : '2. Metode Pembayaran' }}
+        </p>
         <div class="grid grid-cols-2 gap-3">
           <button
             v-for="m in product.metodeBayar"
@@ -183,8 +184,8 @@ function confirmOrder() {
       >
         {{ sedangCheckout ? 'Memproses…' : 'Top Up Sekarang' }}
       </button>
-      <p v-if="!userId.trim()" class="mt-2 text-center font-mono text-[11px] text-ink-soft">
-        Isi User ID dulu untuk lanjut checkout
+      <p v-if="!semuaFieldTerisi" class="mt-2 text-center font-mono text-[11px] text-ink-soft">
+        Lengkapi data akun dulu untuk lanjut checkout
       </p>
 
       <OrderConfirmModal

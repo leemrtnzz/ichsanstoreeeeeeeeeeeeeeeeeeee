@@ -21,26 +21,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 401, statusMessage: 'Password salah' })
   }
 
-  // Set session (Nuxt h3 session)
-  // session password harus min 32 chars, fallback NUXT_SESSION_PASSWORD
-  const sessionConfig = {
-    password: process.env.NUXT_SESSION_PASSWORD || 'ICHSANSTORE_SECURE_SESSION_PASSWORD_123456789!',
-    cookie: {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24 * 7 // 1 minggu
-    }
-  }
-
-  const session = await useSession(event, sessionConfig)
-
-  await session.update({
-    user: {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      role: user.role
-    }
+  // Set session: JWT stateless cookie (lihat server/utils/session.ts)
+  await createSession(event, {
+    id: user.id,
+    email: user.email,
+    username: user.username,
+    role: user.role
   })
 
   return {

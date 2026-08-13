@@ -1,28 +1,33 @@
 <script setup lang="ts">
-import { popularGames } from '~/data/games'
+const { data: brands } = await useFetch('/api/brands')
+
+const popularBrands = computed(() => {
+  if (!brands.value) return []
+  // Ambil brand dengan hargaMulai terkecil (paling ramai) — sementara tanpa rating.
+  return [...brands.value].sort((a, b) => (a.hargaMulai ?? 0) - (b.hargaMulai ?? 0)).slice(0, 6)
+})
 </script>
 
 <template>
-  <section class="mx-auto max-w-7xl px-4 py-14 sm:px-6" id="topup">
-    <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <span class="font-mono text-xs font-bold uppercase tracking-widest text-pop">🔥 Populer sekarang</span>
-        <h2 class="mt-2 font-display text-3xl font-black uppercase tracking-tight sm:text-4xl">
-          Yang lagi diburu pemain
+  <section class="bg-signal py-14">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6">
+      <div class="mb-10 flex items-center justify-between">
+        <h2 class="font-display text-3xl font-black uppercase tracking-tight text-surface">
+          🔥 Sedang Populer
         </h2>
+        <NuxtLink to="/" class="font-mono text-sm uppercase tracking-widest text-surface hover:underline">
+          Lihat Semua →
+        </NuxtLink>
       </div>
-      <p class="max-w-sm text-sm text-ink-soft">
-        Enam judul dengan transaksi terbanyak minggu ini — diurutkan otomatis, bukan bayaran.
-      </p>
-    </div>
 
-    <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-      <VoucherCard
-        v-for="(game, i) in popularGames"
-        :key="game.name"
-        :game="game"
-        :index="i"
-      />
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        <VoucherCard
+          v-for="(game, i) in popularBrands"
+          :key="game.slug"
+          :game="game"
+          :index="i"
+        />
+      </div>
     </div>
   </section>
 </template>
